@@ -1,0 +1,18 @@
+{
+  "case_id": "general-connectivity",
+  "objective": "Collect evidence for intermittent application connectivity",
+  "collector_host_id": "workstation",
+  "subjects": [
+    {"id": "workstation", "platform": "macos"},
+    {"id": "private-server", "platform": "linux"}
+  ],
+  "success_criteria": ["Obtain comparable device and proxy facts plus an HTTP request result"],
+  "targets": [
+    {"kind": "macos", "subject_id": "workstation"},
+    {"kind": "mihomo", "subject_id": "workstation"},
+    {"kind": "vps", "subject_id": "private-server", "ssh_host": "your-existing-ssh-alias"},
+    {"kind": "http", "subject_id": "workstation", "url": "https://www.gstatic.com/generate_204", "expected_status": [204]}
+  ],
+  "timeout_seconds": 8,
+  "max_output_bytes": 65536
+}

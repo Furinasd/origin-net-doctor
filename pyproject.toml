@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "origin-net-doctor"
+version = "0.4.0"
+description = "Evidence-first, multi-device network troubleshooting tools for agents"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.10,<3", "typer>=0.16,<1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10"]
+
+[project.scripts]
+ond = "origin_net_doctor.cli:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
