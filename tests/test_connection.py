@@ -204,3 +204,23 @@ def test_pair_must_not_claim_switching_when_the_controlling_group_is_pinned(clie
     result = snapshot()
     assert result['status'] == 'healthy' and result['selected'] == 'primary'
     assert result['changes'] == []
+
+
+def test_nested_fallback_preserves_second_target_and_manual_override(client):
+    proxies, snapshot = client
+    second_url = 'https://example.org/alternate'
+    proxies[connection.GROUP].update(all=[connection.CHECK, FIRST, SECOND], now=connection.CHECK)
+    proxies[connection.CHECK] = {'type':'Fallback', 'testUrl':second_url,
+                                 'all':[FIRST, SECOND], 'now':SECOND}
+    proxies[FIRST] = {'extra':{TEST_URL:line(0), second_url:line(0)}}
+    proxies[SECOND] = {'extra':{TEST_URL:line(0), second_url:line(70)}}
+    live = snapshot()
+    assert (live['selected'], live['status']) == ('secondary', 'degraded')
+    assert live['routes']['secondary']['ms'] == 70
+    assert SECRET not in json.dumps(live)
+    proxies[connection.CHECK]['fixed'] = SECOND
+    assert snapshot()['status'] == 'manual'
+    proxies[SECOND]['extra'][second_url] = line(0)
+    assert snapshot()['status'] == 'offline'
+    proxies[connection.CHECK]['all'].reverse()
+    assert snapshot()['status'] == 'unknown'

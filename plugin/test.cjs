@@ -1,0 +1,20 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const code = fs.readFileSync(__dirname + "/origin-auto.js", "utf8");
+const run = (config) => vm.runInNewContext(code + "\nmain(config)", {config}, {timeout:1000});
+const source = {proxies:[{name:"Preferred",type:"http"},{name:"Backup",type:"socks5"}],
+  "proxy-groups":[{name:"Proxy",type:"select",proxies:["Preferred"]}], rules:["MATCH,Proxy"]};
+const old = JSON.stringify(source);
+const result = run(source);
+assert.equal(JSON.stringify(source),old);
+assert.deepEqual(result.rules,source.rules);
+const groups = result["proxy-groups"];
+assert.deepEqual([...groups[2].proxies],["Preferred","Origin Auto"]);
+assert.equal(groups[1].proxies[0],groups[0].name);
+assert.notEqual(groups[1].url,groups[0].url);
+assert.throws(()=>run(result),/already exists/);
+assert.throws(()=>run({...source,proxies:[]}),/both proxy/);
+assert.throws(()=>run({...source,"proxy-groups":[]}),/select group/);
+assert.throws(()=>run({...source,proxies:[source.proxies[0],{name:"Backup",type:"direct"}]}),/both proxy/);
+if (process.argv.includes("--emit")) process.stdout.write(JSON.stringify(groups.slice(0,2)));

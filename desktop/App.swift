@@ -104,6 +104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains("--verify-notification") {
+            verifyNotification()
+            return
+        }
         let menu = NSMenu()
         let appMenu = NSMenu()
         let item = NSMenuItem()
@@ -133,8 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         web.uiDelegate = self
         window.contentView = web
         web.loadHTMLString("<html lang='zh'><body style='display:grid;place-items:center;height:100vh;margin:0;font:15px -apple-system;color:#48505c'>正在读取连接状态…</body></html>", baseURL: nil)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if !CommandLine.arguments.contains("--background") {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         let data = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Origin Net Doctor")
         service.executableURL = Bundle.main.resourceURL!.appendingPathComponent("service/ond-service")
         service.arguments = [data.path]
@@ -265,12 +271,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
-    func scheduleAlert(_ message: String) {
+    // Diagnostic mode consumes only the same bounded status enums as the live
+    // observer. It cannot be used to inject arbitrary notification text.
+    func verifyNotification() {
+        let center = UNUserNotificationCenter.current()
+        let input = FileHandle.standardInput.availableData
+        guard let samples = try? JSONDecoder().decode([ConnectionSnapshot].self, from: input),
+              samples.count <= 12 else { exit(10) }
+        var test = ChangeTracker()
+        guard let message = samples.compactMap({ test.update($0) }).first else { exit(11) }
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            guard granted, error == nil else { print("permission-denied"); exit(12) }
+            let id = "canary-" + UUID().uuidString
+            let notification = Self.alert(message, id: id, testing: true)
+            center.add(notification) { error in
+                guard error == nil else { print("not-scheduled"); exit(13) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    center.getDeliveredNotifications { notices in
+                        let delivered = notices.contains { $0.request.identifier == id && $0.request.content.body == message }
+                        center.removeDeliveredNotifications(withIdentifiers: [id])
+                        center.removePendingNotificationRequests(withIdentifiers: [id])
+                        if delivered && CommandLine.arguments.contains("--enable-alerts") {
+                            UserDefaults.standard.set(true, forKey: "connectionAlerts")
+                        }
+                        print(delivered ? "delivered-and-removed" : "no-delivery-receipt")
+                        exit(delivered ? 0 : 14)
+                    }
+                }
+            }
+        }
+    }
+
+    nonisolated static func alert(_ message: String, id: String, testing: Bool) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = "Origin · 连接变化"
+        content.title = testing ? "[Canary] Origin · 切换测试" : "Origin · 连接变化"
         content.body = message
-        content.sound = .default
-        let notification = UNNotificationRequest(identifier: "connectionChange", content: content, trigger: nil)
+        if !testing { content.sound = .default }
+        return UNNotificationRequest(identifier: id, content: content, trigger: nil)
+    }
+
+    func scheduleAlert(_ message: String) {
+        let notification = Self.alert(message, id: "connectionChange", testing: false)
         UNUserNotificationCenter.current().add(notification) { error in
             DispatchQueue.main.async {
                 self.lastAlertFailed = error != nil && self.alertPreference

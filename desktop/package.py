@@ -43,6 +43,8 @@ def main():
         base = Path(stage) / name
         shutil.copytree(APP, base / APP.name, symlinks=True)
         shutil.copy2(ROOT / "docs/start.md", base / "开始使用.md")
+        for name in ("LICENSE", "NOTICE", "plugin/origin-auto.js"):
+            shutil.copy2(ROOT / name, base / Path(name).name)
         shutil.copy2(ROOT / "resilience/dual.py", base / "dual.py")
         shutil.copy2(ROOT / "resilience/README.md", base / "双线路说明.md")
         with (base / "THIRD-PARTY.txt").open("w") as stream:

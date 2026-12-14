@@ -17,6 +17,7 @@ OBSERVER = Path.home() / "Library/Application Support/io.github.clash-verge-rev.
 ROLES = ("primary", "secondary")
 MAX_AGE = 120
 GROUP = "Origin Auto"
+CHECK = "Origin Check"
 
 
 def _controller():
@@ -58,7 +59,18 @@ def _line(node, now, test_url):
 def _pair(proxies, previous_names):
     group = proxies.get(GROUP)
     if group is not None:
-        if group.get("type") != "Fallback" or len(group.get("all", [])) != 2:
+        members = group.get("all", [])
+        if group.get("type") != "Fallback":
+            raise ValueError("Expected fallback")
+        if len(members) == 3 and members[0] == CHECK:
+            inner = proxies.get(CHECK, {})
+            if inner.get("type") != "Fallback" or inner.get("all") != members[1:]:
+                raise ValueError("Inconsistent fallback pair")
+            chosen = group.get("now")
+            group = {**group, "all": members[1:], "alternate": inner.get("testUrl"),
+                     "now": inner.get("now") if chosen == CHECK else chosen,
+                     "fixed": group.get("fixed") or inner.get("fixed")}
+        elif len(members) != 2:
             raise ValueError("Expected a fallback pair")
         selectors = [v for key, v in proxies.items() if key != "GLOBAL"
                      and v.get("type") == "Selector" and GROUP in v.get("all", [])]
@@ -95,7 +107,15 @@ def _summarize(proxies, observer, now):
     names = group["all"][:2]
     if len(set(names)) != 2:
         raise ValueError("Duplicate entries")
-    routes = {role: _line(proxies.get(name, {}), now, group.get("testUrl")) for role, name in zip(ROLES, names)}
+    routes = {}
+    for role, name in zip(ROLES, names):
+        node = proxies.get(name, {})
+        line = _line(node, now, group.get("testUrl"))
+        if group.get("alternate") and not line["alive"]:
+            other = _line(node, now, group["alternate"])
+            if other["alive"] or line["alive"] is False and other["alive"] is None:
+                line = other
+        routes[role] = line
     role = ROLES[names.index(selected)] if selected in names else None
     result.update(source=source, routes=routes, selected=role, updated_at=now)
     if all(r["alive"] is False for r in routes.values()):
