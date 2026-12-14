@@ -4,8 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "origin-net-doctor"
-version = "0.4.0"
-description = "Evidence-first, multi-device network troubleshooting tools for agents"
+version = "0.5.0"
+description = "Local network diagnostics and optional desktop companion for Origin Auto"
+license = "Apache-2.0"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2.10,<3", "typer>=0.16,<1"]

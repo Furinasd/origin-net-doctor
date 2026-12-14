@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / ".local" / "desktop-0.4.0"
+OUT = ROOT / ".local" / "desktop-0.5.0"
 APP = OUT / "Origin Net Doctor.app"
 
 
@@ -38,7 +38,7 @@ def main():
     with (contents / "Info.plist").open("wb") as stream:
         plistlib.dump({"CFBundleExecutable": "OriginNetDoctor", "CFBundleIdentifier": "local.origin.netdoctor",
                       "CFBundleName": "Origin Net Doctor", "CFBundleIconFile": "AppIcon", "CFBundlePackageType": "APPL",
-                      "CFBundleShortVersionString": "0.4.0", "CFBundleVersion": "4",
+                      "CFBundleShortVersionString": "0.5.0", "CFBundleVersion": "5",
                       "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
                       "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}, stream)
     run("codesign", "--force", "--deep", "--sign", "-", str(APP))

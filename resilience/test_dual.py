@@ -58,11 +58,14 @@ class Target(BaseHTTPRequestHandler):
         pass
 
     reached = Event()
+    primary_down = Event()
 
     def do_GET(self):
         if self.path == "/request":
             self.reached.set()
-        self.send_response(204 if self.path == "/health" else 200)
+        health = self.path in ("/health", "/alternate")
+        self.send_response((503 if self.path == "/health" and self.primary_down.is_set() else 204)
+                           if health else 200)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -117,15 +120,19 @@ class TestIsolatedMihomo(unittest.TestCase):
         finally:
             sys.path.pop(0)
 
-        paths = ("preferred", "backup")
+        paths = ("Preferred", "Backup")
+        extension = Path(__file__).resolve().parents[1] / "plugin/test.cjs"
+        specs = json.loads(subprocess.check_output(["node", str(extension), "--emit"]))
+        samples = []
+        Target.primary_down.clear()
         available = [Event(), Event()]
         forwarded = [Event(), Event()]
         with ExitStack() as stack:
             directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             target = stack.enter_context(server(Target))
             url = f"http://{LOCAL}:{target}"
-            spec = group(*paths)
-            spec.update(url=url + "/health", interval=1, timeout=1000)
+            for spec, endpoint in zip(specs, ["/alternate","/health"]):
+                spec.update(url=url + endpoint, interval=1, timeout=1000)
             proxies = []
             for i, name in enumerate(paths):
                 available[i].set()
@@ -139,7 +146,7 @@ class TestIsolatedMihomo(unittest.TestCase):
                 "external-controller": f"{LOCAL}:{control}", "mixed-port": outbound,
                 "allow-lan": False, "bind-address": LOCAL, "mode": "rule", "log-level": "silent",
                 "tun": {"enable": False}, "dns": {"enable": False}, "geo-auto-update": False,
-                "proxies": proxies, "proxy-groups": [spec], "rules": [f"MATCH,{DEFAULT_GROUP}"],
+                "proxies": proxies, "proxy-groups": specs, "rules": [f"MATCH,{DEFAULT_GROUP}"],
             }
             profile = directory / "test.json"
             profile.write_text(json.dumps(config))
@@ -166,19 +173,24 @@ class TestIsolatedMihomo(unittest.TestCase):
                         self.assertEqual(status, 200)
                         snapshot = json.loads(body)["proxies"]
                         data = snapshot[DEFAULT_GROUP]
-                        self.assertEqual(data["all"], list(paths))
+                        self.assertEqual(data["all"], ["Origin Check", *paths])
                         self.assertEqual(data["type"].lower(), "fallback")
                         observed = data["now"]
-                        self.assertEqual(data["testUrl"], spec["url"])
+                        if observed == "Origin Check":
+                            observed = snapshot["Origin Check"]["now"]
+                        self.assertEqual(data["testUrl"], specs[1]["url"])
                         nodes = [snapshot[name] for name in paths]
-                        live = [node["extra"].get(data["testUrl"], {}).get("alive") for node in nodes]
-                        if observed == expected and live == [e.is_set() for e in available]:
+                        live = [e.is_set() for e in available]
+                        observed_health = [[node["extra"].get(s["url"], {}).get("alive") for node in nodes] for s in specs]
+                        expected_health = [live, [False,False] if Target.primary_down.is_set() else live]
+                        if observed == expected and observed_health == expected_health:
                             view = _summarize(snapshot, {}, time())
                             self.assertEqual(view["source"], "mihomo")
                             self.assertEqual(view["mode"], "auto")
                             self.assertEqual(view["selected"], ("primary", "secondary")[index])
                             self.assertEqual(view["status"], expected_status)
                             self.assertEqual([view["routes"][r]["alive"] for r in ("primary", "secondary")], live)
+                            samples.append(view)
                             return
                         sleep(0.15)
                     self.fail(f"expected {expected}, observed {observed}")
@@ -196,6 +208,12 @@ class TestIsolatedMihomo(unittest.TestCase):
                 check_path(0, "healthy")
                 available[0].clear()
                 check_path(1, "degraded")
+                check_path(1, "degraded")
+                # Break the primary health target while the preferred path is
+                # also broken. Only the second target can still prove a path.
+                Target.primary_down.set()
+                check_path(1, "degraded")
+                Target.primary_down.clear()
                 available[1].clear()
                 # With both unavailable the group still names the first item. Its new request must fail.
                 wait_for(0, "offline")
@@ -211,6 +229,8 @@ class TestIsolatedMihomo(unittest.TestCase):
                 check_path(1, "degraded")
                 available[0].set()
                 check_path(0, "healthy")
+                if os.environ.get("OND_CANARY"):
+                    (Path(os.environ["OND_CANARY"])).write_text(json.dumps(samples[:3]))
             finally:
                 proc.terminate()
                 try:
